@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#000000">
+    <title>Clean Facecam & Torch Viewer</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            width: 100vw;
+            height: 100dvh;
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', sans-serif;
+            background-color: #000000;
+            color: #ffffff;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        /* Fullscreen pseudo-class coverage */
+        :fullscreen, :-webkit-full-screen {
+            width: 100vw;
+            height: 100vh;
+            background-color: #000000;
+        }
+
+        /* Smooth mirror transition */
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: transform 0.25s ease;
+        }
+
+        .mirrored {
+            transform: scaleX(-1);
+        }
+
+        /* UI Fade transition for 100% clean screen recording */
+        .ui-layer {
+            transition: opacity 0.25s ease, transform 0.25s ease;
+        }
+
+        .ui-hidden {
+            opacity: 0 !important;
+            pointer-events: none !important;
+            visibility: hidden;
+        }
+
+        /* Screen fill-light ring fallback */
+        .screen-light-ring {
+            box-shadow: inset 0 0 0 28px rgba(255, 255, 255, 0.96),
+                        inset 0 0 75px 38px rgba(255, 255, 255, 0.85);
+            transition: opacity 0.25s ease;
+        }
+    </style>
+<script>
+(()=>{const icon=n=>{const c=document.createElement('canvas');c.width=c.height=n;const x=c.getContext('2d');x.fillStyle='#111';x.fillRect(0,0,n,n);x.strokeStyle='#fff';x.lineWidth=n*.07;x.beginPath();x.arc(n/2,n/2,n*.25,0,7);x.stroke();return c.toDataURL('image/png')};
+if(location.protocol!=='https:')return;const here=location.origin+location.pathname;
+const m={id:here,name:'Facecam & Torch',short_name:'Facecam',start_url:here,scope:new URL('./',here).href,display:'standalone',background_color:'#000000',theme_color:'#000000',icons:[192,512].map(n=>({src:icon(n),sizes:n+'x'+n,type:'image/png'}))};
+const add=(rel,href)=>{const l=document.createElement('link');l.rel=rel;l.href=href;document.head.append(l)};
+add('manifest','data:application/manifest+json,'+encodeURIComponent(JSON.stringify(m)));add('icon',icon(192))})();
+</script>
+</head>
+<body class="relative w-screen h-[100dvh] bg-black flex items-center justify-center">
+
+    <!-- Full-screen Live Camera Video Feed -->
+    <video id="camera-feed" class="mirrored" autoplay playsinline muted></video>
+
+    <!-- Optional Screen Fill-Light Overlay (Fallback if browser blocks front LED torch) -->
+    <div id="screen-light-overlay" class="screen-light-ring fixed inset-0 pointer-events-none opacity-0 z-10"></div>
+
+    <!-- Tap Area to Toggle UI Visibility & Fullscreen -->
+    <div id="tap-surface" class="fixed inset-0 z-20 cursor-pointer" title="Tap anywhere to hide all UI & enter fullscreen"></div>
+
+    <!-- Toast / Status Notification Banner (Auto-hides immediately when UI is hidden) -->
+    <div id="toast-banner" class="fixed top-6 left-1/2 -translate-x-1/2 z-40 px-4 py-2.5 rounded-full bg-zinc-900/90 border border-white/15 backdrop-blur-md text-xs sm:text-sm font-medium text-white shadow-xl transition-all duration-200 opacity-0 pointer-events-none flex items-center gap-2 max-w-[90vw] text-center">
+        <span id="toast-text">Notification</span>
+    </div>
+
+    <!-- Permission / Error / Setup State Card -->
+    <div id="error-card" class="hidden fixed inset-0 z-50 bg-zinc-950/95 backdrop-blur-lg flex items-center justify-center p-6">
+        <div class="max-w-md w-full bg-zinc-900 border border-white/10 rounded-3xl p-6 sm:p-8 text-center shadow-2xl">
+            <div class="w-14 h-14 rounded-2xl bg-red-500/15 text-red-400 flex items-center justify-center mx-auto mb-4">
+                <i data-lucide="camera-off" class="w-7 h-7"></i>
+            </div>
+            <h2 id="error-title" class="text-xl font-bold text-white mb-2">Camera Access Needed</h2>
+            <p id="error-message" class="text-sm text-zinc-400 leading-relaxed mb-6">
+                Please allow camera permissions so you can view your camera feed for screen recording.
+            </p>
+            <div id="https-warning" class="hidden text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-2xl p-3.5 mb-6 text-left">
+                <strong>Note:</strong> Mobile browsers require <strong>HTTPS</strong> or <strong>localhost</strong> to access the camera. If you opened this as a local file (<code>file://</code> or <code>content://</code>), host it over HTTPS first.
+            </div>
+            <button id="retry-btn" type="button" class="w-full py-3.5 px-5 rounded-2xl bg-white text-black font-semibold text-sm hover:bg-zinc-200 active:scale-[0.98] transition">
+                Enable Camera
+            </button>
+        </div>
+    </div>
+
+    <!-- Top Bar (Completely hidden when recording / UI hidden) -->
+    <div id="top-ui" class="ui-layer fixed top-0 left-0 right-0 z-30 pt-[max(1.1rem,env(safe-area-inset-top))] px-4 sm:px-6 flex items-center justify-between gap-2 pointer-events-none">
+        <!-- Active Camera Indicator (No red dot or recording timer) -->
+        <div class="px-3.5 py-1.5 rounded-full bg-black/55 backdrop-blur-md border border-white/10 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span id="camera-label" class="text-xs font-medium text-zinc-100 tracking-wide">Front Camera</span>
+        </div>
+
+        <!-- Quick Top Actions: Fullscreen & Hide UI -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <button id="fullscreen-btn" type="button" class="px-3 py-1.5 rounded-full bg-black/60 hover:bg-black/80 active:scale-95 backdrop-blur-md border border-white/15 text-xs font-medium text-white flex items-center gap-1.5 transition" aria-label="Toggle Fullscreen">
+                <i id="fullscreen-icon" data-lucide="maximize" class="w-3.5 h-3.5"></i>
+                <span id="fullscreen-label">Fullscreen</span>
+            </button>
+
+            <button id="hide-ui-btn" type="button" class="px-3 py-1.5 rounded-full bg-white text-black hover:bg-zinc-200 active:scale-95 text-xs font-semibold flex items-center gap-1.5 shadow-lg transition" aria-label="Hide All UI for Recording">
+                <i data-lucide="eye-off" class="w-3.5 h-3.5"></i>
+                <span>Clean View</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Bottom Minimal Control Dock (Completely hidden when recording / UI hidden) -->
+    <div id="bottom-ui" class="ui-layer fixed bottom-0 left-1/2 -translate-x-1/2 z-30 pb-[max(1.5rem,env(safe-area-inset-bottom))] w-[94%] max-w-md">
+        <div class="bg-zinc-950/75 backdrop-blur-xl border border-white/15 rounded-3xl p-2.5 shadow-2xl flex items-center justify-around gap-1.5">
+            
+            <!-- Hardware Flash / Torch Toggle -->
+            <button id="flash-btn" type="button" class="flex-1 flex flex-col items-center justify-center py-2 px-1.5 rounded-2xl hover:bg-white/10 active:scale-95 transition text-zinc-300" aria-label="Toggle Hardware Flash">
+                <div id="flash-icon-wrap" class="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center mb-1.5 transition">
+                    <i data-lucide="zap-off" class="w-5 h-5"></i>
+                </div>
+                <span id="flash-label" class="text-[11px] font-medium">Flash Off</span>
+            </button>
+
+            <!-- Flip Camera (Front / Rear) -->
+            <button id="flip-btn" type="button" class="flex-1 flex flex-col items-center justify-center py-2 px-1.5 rounded-2xl hover:bg-white/10 active:scale-95 transition text-white" aria-label="Flip Camera">
+                <div class="w-12 h-12 rounded-full bg-white text-black flex items-center justify-center mb-1.5 shadow-lg transition">
+                    <i data-lucide="refresh-cw" class="w-5 h-5"></i>
+                </div>
+                <span class="text-[11px] font-semibold">Flip Cam</span>
+            </button>
+
+            <!-- Mirror Toggle -->
+            <button id="mirror-btn" type="button" class="flex-1 flex flex-col items-center justify-center py-2 px-1.5 rounded-2xl hover:bg-white/10 active:scale-95 transition text-amber-400" aria-label="Toggle Mirror">
+                <div id="mirror-icon-wrap" class="w-11 h-11 rounded-full bg-amber-400/20 border border-amber-400/40 flex items-center justify-center mb-1.5 transition">
+                    <i data-lucide="flip-horizontal" class="w-5 h-5"></i>
+                </div>
+                <span id="mirror-label" class="text-[11px] font-medium">Mirror On</span>
+            </button>
+
+            <!-- Screen Fill-Light Fallback Toggle -->
+            <button id="screen-light-btn" type="button" class="flex-1 flex flex-col items-center justify-center py-2 px-1.5 rounded-2xl hover:bg-white/10 active:scale-95 transition text-zinc-300" aria-label="Toggle Screen Fill Light">
+                <div id="screen-light-wrap" class="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center mb-1.5 transition">
+                    <i data-lucide="sun" class="w-5 h-5"></i>
+                </div>
+                <span id="screen-light-label" class="text-[11px] font-medium">Fill Light</span>
+            </button>
+
+        </div>
+    </div>
+
+    <script>
+        // Initialize Lucide icons
+        lucide.createIcons();
+
+        // DOM Elements
+        const videoEl = document.getElementById('camera-feed');
+        const tapSurface = document.getElementById('tap-surface');
+        const topUi = document.getElementById('top-ui');
+        const bottomUi = document.getElementById('bottom-ui');
+        const cameraLabel = document.getElementById('camera-label');
+
+        const fullscreenBtn = document.getElementById('fullscreen-btn');
+        const fullscreenLabel = document.getElementById('fullscreen-label');
+        const hideUiBtn = document.getElementById('hide-ui-btn');
+
+        const flashBtn = document.getElementById('flash-btn');
+        const flashIconWrap = document.getElementById('flash-icon-wrap');
+        const flashLabel = document.getElementById('flash-label');
+
+        const flipBtn = document.getElementById('flip-btn');
+
+        const mirrorBtn = document.getElementById('mirror-btn');
+        const mirrorIconWrap = document.getElementById('mirror-icon-wrap');
+        const mirrorLabel = document.getElementById('mirror-label');
+
+        const screenLightBtn = document.getElementById('screen-light-btn');
+        const screenLightWrap = document.getElementById('screen-light-wrap');
+        const screenLightLabel = document.getElementById('screen-light-label');
+        const screenLightOverlay = document.getElementById('screen-light-overlay');
+
+        const errorCard = document.getElementById('error-card');
+        const errorTitle = document.getElementById('error-title');
+        const errorMessage = document.getElementById('error-message');
+        const httpsWarning = document.getElementById('https-warning');
+        const retryBtn = document.getElementById('retry-btn');
+
+        const toastBanner = document.getElementById('toast-banner');
+        const toastText = document.getElementById('toast-text');
+
+        // App State
+        let currentStream = null;
+        let currentFacingMode = 'user'; // 'user' (front) or 'environment' (back)
+        let isFlashOn = false;
+        let isMirrored = true;
+        let isScreenLightOn = false;
+        let isUiVisible = true;
+        let toastTimeout = null;
+
+        /**
+         * Display a brief non-intrusive status message (only when UI is visible)
+         */
+        function showToast(message) {
+            if (!isUiVisible) return;
+            toastText.textContent = message;
+            toastBanner.classList.remove('opacity-0');
+            toastBanner.classList.add('opacity-100');
+
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toastBanner.classList.remove('opacity-100');
+                toastBanner.classList.add('opacity-0');
+            }, 2200);
+        }
+
+        /**
+         * Hide toast immediately so it never appears during recording
+         */
+        function hideToastNow() {
+            clearTimeout(toastTimeout);
+            toastBanner.classList.remove('opacity-100');
+            toastBanner.classList.add('opacity-0');
+        }
+
+        /**
+         * Check if browser is currently in true Fullscreen mode
+         */
+        function isDocumentFullscreen() {
+            return Boolean(
+                document.fullscreenElement ||
+                document.webkitFullscreenElement ||
+                document.msFullscreenElement
+            );
+        }
+
+        /**
+         * Request true browser Fullscreen (hides Android status bar, nav bar, and browser top bar)
+         */
+        async function enterFullscreen() {
+            if (isDocumentFullscreen()) return;
+            const elem = document.documentElement;
+            try {
+                if (elem.requestFullscreen) {
+                    await elem.requestFullscreen({ navigationUI: 'hide' });
+                } else if (elem.webkitRequestFullscreen) {
+                    await elem.webkitRequestFullscreen();
+                } else if (elem.msRequestFullscreen) {
+                    await elem.msRequestFullscreen();
+                }
+            } catch (err) {
+                console.warn('Fullscreen request not permitted or unsupported:', err);
+            }
+        }
+
+        /**
+         * Exit browser Fullscreen
+         */
+        async function exitFullscreen() {
+            if (!isDocumentFullscreen()) return;
+            try {
+                if (document.exitFullscreen) {
+                    await document.exitFullscreen();
+                } else if (document.webkitExitFullscreen) {
+                    await document.webkitExitFullscreen();
+                } else if (document.msExitFullscreen) {
+                    await document.msExitFullscreen();
+                }
+            } catch (err) {
+                console.warn('Exit fullscreen error:', err);
+            }
+        }
+
+        /**
+         * Sync Fullscreen button icon and label with actual browser state
+         */
+        function updateFullscreenUI() {
+            const active = isDocumentFullscreen();
+            if (active) {
+                fullscreenLabel.textContent = 'Exit Full';
+                fullscreenBtn.innerHTML = '<i data-lucide="minimize" class="w-3.5 h-3.5"></i><span id="fullscreen-label">Exit Full</span>';
+            } else {
+                fullscreenLabel.textContent = 'Fullscreen';
+                fullscreenBtn.innerHTML = '<i data-lucide="maximize" class="w-3.5 h-3.5"></i><span id="fullscreen-label">Fullscreen</span>';
+            }
+            lucide.createIcons();
+        }
+
+        /**
+         * Stop any active media tracks cleanly before switching cameras
+         */
+        function stopCurrentStream() {
+            if (currentStream) {
+                currentStream.getTracks().forEach(track => {
+                    try {
+                        track.stop();
+                    } catch (e) {
+                        console.warn('Error stopping track:', e);
+                    }
+                });
+                currentStream = null;
+            }
+        }
+
+        /**
+         * Update Flash Button Visual State
+         */
+        function updateFlashUI(active) {
+            isFlashOn = active;
+            if (active) {
+                flashBtn.classList.remove('text-zinc-300');
+                flashBtn.classList.add('text-amber-300');
+                flashIconWrap.className = 'w-11 h-11 rounded-full bg-amber-400 text-black flex items-center justify-center mb-1.5 shadow-lg shadow-amber-400/30 transition';
+                flashIconWrap.innerHTML = '<i data-lucide="zap" class="w-5 h-5 fill-current"></i>';
+                flashLabel.textContent = 'Flash On';
+            } else {
+                flashBtn.classList.remove('text-amber-300');
+                flashBtn.classList.add('text-zinc-300');
+                flashIconWrap.className = 'w-11 h-11 rounded-full bg-white/10 flex items-center justify-center mb-1.5 transition';
+                flashIconWrap.innerHTML = '<i data-lucide="zap-off" class="w-5 h-5"></i>';
+                flashLabel.textContent = 'Flash Off';
+            }
+            lucide.createIcons();
+        }
+
+        /**
+         * Enable or disable hardware LED torch on the active video track (front or rear)
+         */
+        async function setHardwareTorch(enable) {
+            if (!currentStream) return false;
+            const videoTrack = currentStream.getVideoTracks()[0];
+            if (!videoTrack) return false;
+
+            try {
+                await videoTrack.applyConstraints({
+                    advanced: [{ torch: enable }]
+                });
+
+                updateFlashUI(enable);
+                return true;
+            } catch (err) {
+                console.warn('Hardware torch constraint not supported on this lens/browser:', err);
+                updateFlashUI(false);
+
+                if (enable) {
+                    showToast('Hardware LED blocked on this lens — try Fill Light!');
+                }
+                return false;
+            }
+        }
+
+        /**
+         * Start or switch the camera feed
+         */
+        async function startCamera(facingMode) {
+            errorCard.classList.add('hidden');
+            const keepFlashState = isFlashOn;
+
+            stopCurrentStream();
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                errorTitle.textContent = 'Secure Connection Required';
+                errorMessage.textContent = 'Your browser blocked camera access because this page is not loaded over HTTPS or localhost.';
+                httpsWarning.classList.remove('hidden');
+                errorCard.classList.remove('hidden');
+                return;
+            }
+
+            try {
+                const constraints = {
+                    audio: false,
+                    video: {
+                        facingMode: { ideal: facingMode },
+                        width: { ideal: 1920 },
+                        height: { ideal: 1080 }
+                    }
+                };
+
+                const stream = await navigator.mediaDevices.getUserMedia(constraints);
+                currentStream = stream;
+                currentFacingMode = facingMode;
+                videoEl.srcObject = stream;
+
+                // Update top label
+                cameraLabel.textContent = facingMode === 'user' ? 'Front Camera' : 'Rear Camera';
+
+                // Natural mirror default (mirrored on front, unmirrored on rear)
+                setMirror(facingMode === 'user');
+
+                // Re-apply flash if active before flipping
+                if (keepFlashState) {
+                    setTimeout(() => {
+                        setHardwareTorch(true);
+                    }, 250);
+                } else {
+                    updateFlashUI(false);
+                }
+
+            } catch (err) {
+                console.error('Camera initialization error:', err);
+                errorTitle.textContent = 'Camera Unavailable';
+                errorMessage.textContent = err.name === 'NotAllowedError'
+                    ? 'Camera permission was denied. Please enable camera access in your browser settings and try again.'
+                    : 'Could not start the selected camera. Make sure no other app is using it.';
+                if (window.location.protocol === 'file:' || window.location.protocol === 'content:') {
+                    httpsWarning.classList.remove('hidden');
+                }
+                errorCard.classList.remove('hidden');
+            }
+        }
+
+        /**
+         * Toggle horizontal mirroring
+         */
+        function setMirror(mirror) {
+            isMirrored = mirror;
+            if (isMirrored) {
+                videoEl.classList.add('mirrored');
+                mirrorBtn.classList.remove('text-zinc-300');
+                mirrorBtn.classList.add('text-amber-400');
+                mirrorIconWrap.className = 'w-11 h-11 rounded-full bg-amber-400/20 border border-amber-400/40 flex items-center justify-center mb-1.5 transition';
+                mirrorLabel.textContent = 'Mirror On';
+            } else {
+                videoEl.classList.remove('mirrored');
+                mirrorBtn.classList.remove('text-amber-400');
+                mirrorBtn.classList.add('text-zinc-300');
+                mirrorIconWrap.className = 'w-11 h-11 rounded-full bg-white/10 flex items-center justify-center mb-1.5 transition';
+                mirrorLabel.textContent = 'Mirror Off';
+            }
+        }
+
+        /**
+         * Toggle Screen Fill-Light fallback
+         */
+        function toggleScreenLight() {
+            isScreenLightOn = !isScreenLightOn;
+            if (isScreenLightOn) {
+                screenLightOverlay.classList.remove('opacity-0');
+                screenLightOverlay.classList.add('opacity-100');
+                screenLightBtn.classList.remove('text-zinc-300');
+                screenLightBtn.classList.add('text-white');
+                screenLightWrap.className = 'w-11 h-11 rounded-full bg-white text-black flex items-center justify-center mb-1.5 shadow-lg transition';
+                screenLightLabel.textContent = 'Fill On';
+                showToast('Screen Fill-Light On');
+            } else {
+                screenLightOverlay.classList.remove('opacity-100');
+                screenLightOverlay.classList.add('opacity-0');
+                screenLightBtn.classList.remove('text-white');
+                screenLightBtn.classList.add('text-zinc-300');
+                screenLightWrap.className = 'w-11 h-11 rounded-full bg-white/10 flex items-center justify-center mb-1.5 transition';
+                screenLightLabel.textContent = 'Fill Light';
+            }
+        }
+
+        /**
+         * Set Clean Recording Mode (hides top bar + bottom bar + toasts, and enters browser Fullscreen)
+         */
+        async function setUiVisibility(visible) {
+            isUiVisible = visible;
+            if (isUiVisible) {
+                topUi.classList.remove('ui-hidden');
+                bottomUi.classList.remove('ui-hidden');
+            } else {
+                hideToastNow();
+                topUi.classList.add('ui-hidden');
+                bottomUi.classList.add('ui-hidden');
+                // Automatically trigger true browser fullscreen so the browser/phone topbar hides too
+                await enterFullscreen();
+            }
+        }
+
+        // Event Listeners (with stopPropagation on all interactive controls)
+        tapSurface.addEventListener('click', () => {
+            setUiVisibility(!isUiVisible);
+        });
+
+        fullscreenBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            if (isDocumentFullscreen()) {
+                await exitFullscreen();
+            } else {
+                await enterFullscreen();
+            }
+        });
+
+        hideUiBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            setUiVisibility(false);
+        });
+
+        flipBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const nextMode = currentFacingMode === 'user' ? 'environment' : 'user';
+            startCamera(nextMode);
+        });
+
+        flashBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const targetState = !isFlashOn;
+            const success = await setHardwareTorch(targetState);
+            if (success) {
+                showToast(targetState ? 'Hardware Flash Enabled' : 'Hardware Flash Off');
+            }
+        });
+
+        mirrorBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            setMirror(!isMirrored);
+        });
+
+        screenLightBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleScreenLight();
+        });
+
+        retryBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            startCamera(currentFacingMode);
+        });
+
+        // Listen for system fullscreen changes (e.g. user swipes down from top edge on Android)
+        document.addEventListener('fullscreenchange', updateFullscreenUI);
+        document.addEventListener('webkitfullscreenchange', updateFullscreenUI);
+
+        // Start camera automatically when page loads
+        window.addEventListener('load', () => {
+            startCamera('user');
+        });
+    </script>
+<script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});</script>
+</body>
+</html>
